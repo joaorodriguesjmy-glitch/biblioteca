@@ -1,0 +1,4 @@
+out/
+*.class
+biblioteca.tsv
+biblioteca.tsv.tmp

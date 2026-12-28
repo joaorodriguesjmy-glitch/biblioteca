@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biblioteca de casa</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora&family=Playfair+Display:wght@700&display=swap">
+<style>
+  body { font-family: Georgia, serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; background: #f7f8fa; color: #17233b; }
+  form, nav { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.5rem; }
+  input, select, button { font: inherit; padding: .4rem .6rem; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; gap: .5rem; align-items: center; padding: .6rem .8rem; margin-bottom: .4rem; background: #fff; border-left: .6rem solid #8b2e3c; }
+  li.MUSICA { border-color: #1f6f6b; }
+  li.VIDEO { border-color: #a87514; }
+  li span { flex: 1; overflow-wrap: anywhere; }
+  html { background: #3b2f2a url('/fundo.jpg') center / cover fixed; }
+  body { font-family: 'Lora', Georgia, serif; background: rgba(255, 255, 255, .9);
+         padding: 1rem 2rem; border-radius: 8px; }
+  h1 { font-family: 'Playfair Display', Georgia, serif; font-size: 2.5rem; }
+</style>
+</head>
+<body>
+<h1>Biblioteca de casa</h1>
+<form id="cadastro">
+  <select name="tipo" aria-label="Tipo"><option value="LIVRO">Livro</option><option value="MUSICA">Música</option><option value="VIDEO">Vídeo</option></select>
+  <input name="titulo" placeholder="Título" required maxlength="200">
+  <input name="autor" placeholder="Autor, artista ou diretor" required maxlength="200">
+  <input name="ano" type="number" placeholder="Ano" required min="1">
+  <input name="detalhe" placeholder="ISBN (opcional)" maxlength="200">
+  <button>Salvar</button>
+  <button type="reset">Limpar</button>
+</form>
+<p id="aviso" role="alert"></p>
+<nav>
+  <input id="busca" type="search" placeholder="Buscar por título ou autor" aria-label="Buscar">
+  <select id="filtro" aria-label="Filtrar por tipo"><option value="">Todos</option><option value="LIVRO">Livros</option><option value="MUSICA">Músicas</option><option value="VIDEO">Vídeos</option></select>
+</nav>
+<ul id="lista"></ul>
+<script>
+const $ = id => document.getElementById(id);
+const form = $('cadastro');
+const rotulos = { LIVRO: 'ISBN (opcional)', MUSICA: 'Álbum (opcional)', VIDEO: 'Minutos (opcional)' };
+let editando = null;
+
+async function api(url, opcoes = {}) {
+  const resposta = await fetch(url, { ...opcoes, headers: { 'X-Biblioteca': '1' } });
+  if (resposta.status === 204) return null;
+  const dados = await resposta.json();
+  if (!resposta.ok) throw new Error(dados.erro);
+  return dados;
+}
+async function executar(acao) {
+  $('aviso').textContent = '';
+  try { await acao(); } catch (e) { $('aviso').textContent = e.message; }
+}
+function botao(texto, aoClicar) {
+  const b = document.createElement('button');
+  b.textContent = texto;
+  b.onclick = aoClicar;
+  return b;
+}
+let pedido = 0;
+async function listar() {
+  const atual = ++pedido;
+  const itens = await api('/api/itens?' + new URLSearchParams({ q: $('busca').value, tipo: $('filtro').value }));
+  if (atual !== pedido) return;
+  $('lista').replaceChildren(...itens.map(item => {
+    const li = document.createElement('li');
+    li.className = item.tipo;
+    const span = document.createElement('span');
+    span.textContent = `${item.titulo}, ${item.autor} (${item.ano}) ${item.detalhe}`;
+    li.append(span,
+      botao('Editar', () => {
+        editando = item.id;
+        for (const campo of ['tipo', 'titulo', 'autor', 'ano', 'detalhe']) form.elements[campo].value = item[campo];
+        form.elements.detalhe.placeholder = rotulos[item.tipo];
+        form.elements.titulo.focus();
+      }),
+      botao('Excluir', () => executar(async () => {
+        if (!confirm(`Excluir "${item.titulo}"?`)) return;
+        await api('/api/itens/' + item.id, { method: 'DELETE' });
+        if (editando === item.id) form.reset();
+        await listar();
+      })));
+    return li;
+  }));
+  if (!itens.length) $('lista').textContent = 'Nenhum item encontrado.';
+}
+form.onsubmit = evento => {
+  evento.preventDefault();
+  executar(async () => {
+    await api(editando === null ? '/api/itens' : '/api/itens/' + editando,
+      { method: editando === null ? 'POST' : 'PUT', body: new URLSearchParams(new FormData(form)) });
+    form.reset();
+    await listar();
+  });
+};
+form.onreset = () => { editando = null; form.elements.detalhe.placeholder = rotulos.LIVRO; };
+form.elements.tipo.onchange = e => form.elements.detalhe.placeholder = rotulos[e.target.value];
+$('busca').oninput = $('filtro').onchange = () => executar(listar);
+executar(listar);
+</script>
+</body>
+</html>
